@@ -32,3 +32,8 @@ google-services.json
 
 # Android Profiling
 *.hprof
+
+
+# Other
+.crush
+.DS_Store
