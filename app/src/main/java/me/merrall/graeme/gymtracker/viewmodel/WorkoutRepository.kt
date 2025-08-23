@@ -27,6 +27,10 @@ class WorkoutRepository(
         return exerciseDao.getExercisesForWorkout(workoutId)
     }
 
+    fun getWorkoutWithExercisesFlow(workoutId: Long): Flow<WorkoutWithExercises?> {
+        return workoutDao.getWorkoutWithExercisesFlow(workoutId)
+    }
+
     suspend fun createWorkoutFromPrevious(workoutId: Long): Long {
         val previousWorkout = workoutDao.getWorkoutWithExercises(workoutId)
         val newWorkoutId = createNewWorkout(previousWorkout.workout.name)
@@ -55,6 +59,10 @@ class WorkoutRepository(
 
     suspend fun deleteWorkout(workout: Workout) {
         workoutDao.deleteWorkout(workout)
+    }
+
+    suspend fun deleteExercise(exercise: Exercise) {
+        exerciseDao.deleteExercise(exercise)
     }
 
     suspend fun getAllWorkoutsWithExercises(): List<WorkoutWithExercises> {

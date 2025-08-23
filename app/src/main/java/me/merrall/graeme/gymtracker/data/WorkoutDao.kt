@@ -19,6 +19,10 @@ interface WorkoutDao {
     @Query("SELECT * FROM workouts WHERE id = :workoutId")
     suspend fun getWorkoutWithExercises(workoutId: Long): WorkoutWithExercises
 
+    @Transaction
+    @Query("SELECT * FROM workouts WHERE id = :workoutId")
+    fun getWorkoutWithExercisesFlow(workoutId: Long): Flow<WorkoutWithExercises?>
+
     @Delete
     suspend fun deleteWorkout(workout: Workout)
 

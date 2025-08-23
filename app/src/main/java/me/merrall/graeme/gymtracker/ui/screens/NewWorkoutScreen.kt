@@ -14,6 +14,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -29,8 +32,10 @@ import me.merrall.graeme.gymtracker.viewmodel.WorkoutViewModel
 @Composable
 fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutViewModel, workoutId: Long) {
     val coroutineScope = rememberCoroutineScope()
-    val exercisesWithSets = remember { mutableStateListOf<ExerciseWithSets>() }
+    var currentWorkoutId by remember(workoutId) { mutableStateOf(workoutId) }
+    val exercisesWithSets by workoutViewModel.getExercisesForWorkoutFlow(currentWorkoutId).collectAsState(initial = emptyList())
     val suggestions by workoutViewModel.exerciseNameSuggestions.collectAsState()
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     var exerciseName by remember { mutableStateOf("") }
     var sets by remember { mutableStateOf("") }
@@ -39,13 +44,33 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
     var isDetailedView by remember { mutableStateOf(false) }
     val detailedSets = remember { mutableStateListOf<Pair<String, String>>() }
     val focusRequester = remember { FocusRequester() }
+    var showDeleteConfirmation by remember { mutableStateOf<Exercise?>(null) }
+    var isNoteVisible by remember { mutableStateOf(false) }
+    var noteText by remember { mutableStateOf("") }
 
-    LaunchedEffect(workoutId) {
-        if (workoutId != 0L) {
-            val existingExercises = workoutViewModel.getExercisesForWorkout(workoutId)
-            exercisesWithSets.clear()
-            exercisesWithSets.addAll(existingExercises)
-        }
+    if (showDeleteConfirmation != null) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirmation = null },
+            title = { Text("Delete Exercise") },
+            text = { Text("Are you sure you want to delete this exercise?") },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirmation?.let {
+                            workoutViewModel.deleteExercise(it)
+                        }
+                        showDeleteConfirmation = null
+                    }
+                ) {
+                    Text("Delete")
+                }
+            },
+            dismissButton = {
+                Button(onClick = { showDeleteConfirmation = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
     }
 
     Scaffold(
@@ -87,6 +112,10 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
                                         workoutViewModel.searchExerciseNames("") // Clear suggestions
                                         val mostRecent = workoutViewModel.getMostRecentExercise(suggestion)
                                         if (mostRecent != null) {
+                                            mostRecent.exercise.notes?.let {
+                                                noteText = it
+                                                isNoteVisible = true
+                                            }
                                             val mostRecentSets = mostRecent.sets
                                             if (mostRecentSets.isNotEmpty()) {
                                                 sets = mostRecentSets.size.toString()
@@ -184,17 +213,39 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
                         modifier = Modifier.weight(1f)
                     )
                 }
-                Button(onClick = {
-                    val numSets = sets.toIntOrNull() ?: 0
-                    if (numSets > 0) {
-                        detailedSets.clear()
-                        repeat(numSets) {
-                            detailedSets.add(reps to weight)
-                        }
-                        isDetailedView = true
+                Row {
+                    Button(
+                        onClick = {
+                            val numSets = sets.toIntOrNull() ?: 0
+                            if (numSets > 0) {
+                                detailedSets.clear()
+                                repeat(numSets) {
+                                    detailedSets.add(reps to weight)
+                                }
+                                isDetailedView = true
+                            }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Break up sets")
                     }
-                }) {
-                    Text("Break up sets")
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = { isNoteVisible = !isNoteVisible },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(if (isNoteVisible) "Hide Note" else "Add Note")
+                    }
+                }
+                if (isNoteVisible) {
+                    OutlinedTextField(
+                        value = noteText,
+                        onValueChange = { noteText = it },
+                        label = { Text("Notes") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp)
+                    )
                 }
             }
 
@@ -202,34 +253,49 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
 
             Button(
                 onClick = {
-                    val newExercise = Exercise(workoutId = workoutId, name = exerciseName)
-                    val newSets = if (isDetailedView) {
-                        detailedSets.map {
-                            ExerciseSet(
-                                exerciseId = 0, // Temp ID
-                                reps = it.first.toIntOrNull() ?: 0,
-                                weight = it.second.toDoubleOrNull() ?: 0.0
-                            )
+                    keyboardController?.hide()
+                    coroutineScope.launch {
+                        var finalWorkoutId = currentWorkoutId
+                        if (finalWorkoutId == 0L) {
+                            finalWorkoutId = workoutViewModel.createNewWorkout()
+                            currentWorkoutId = finalWorkoutId
                         }
-                    } else {
-                        val numSets = sets.toIntOrNull() ?: 0
-                        List(numSets) {
-                            ExerciseSet(
-                                exerciseId = 0, // Temp ID
-                                reps = reps.toIntOrNull() ?: 0,
-                                weight = weight.toDoubleOrNull() ?: 0.0
-                            )
+
+                        val newExercise = Exercise(
+                            workoutId = finalWorkoutId,
+                            name = exerciseName,
+                            notes = noteText.takeIf { it.isNotBlank() }
+                        )
+                        val newSets = if (isDetailedView) {
+                            detailedSets.map {
+                                ExerciseSet(
+                                    exerciseId = 0, // Temp ID
+                                    reps = it.first.toIntOrNull() ?: 0,
+                                    weight = it.second.toDoubleOrNull() ?: 0.0
+                                )
+                            }
+                        } else {
+                            val numSets = sets.toIntOrNull() ?: 0
+                            List(numSets) {
+                                ExerciseSet(
+                                    exerciseId = 0, // Temp ID
+                                    reps = reps.toIntOrNull() ?: 0,
+                                    weight = weight.toDoubleOrNull() ?: 0.0
+                                )
+                            }
                         }
-                    }
-                    if (newSets.isNotEmpty()) {
-                        exercisesWithSets.add(ExerciseWithSets(newExercise, newSets))
-                        // Reset fields
-                        exerciseName = ""
-                        sets = ""
-                        reps = ""
-                        weight = ""
-                        isDetailedView = false
-                        detailedSets.clear()
+                        if (newSets.isNotEmpty()) {
+                            workoutViewModel.saveExerciseWithSets(ExerciseWithSets(newExercise, newSets))
+                            // Reset fields
+                            exerciseName = ""
+                            sets = ""
+                            reps = ""
+                            weight = ""
+                            isDetailedView = false
+                            detailedSets.clear()
+                            isNoteVisible = false
+                            noteText = ""
+                        }
                     }
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -251,9 +317,19 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onLongPress = {
+                                        showDeleteConfirmation = exerciseWithSets.exercise
+                                    }
+                                )
+                            }
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
                             Text(text = exerciseWithSets.exercise.name, fontWeight = FontWeight.Medium)
+                            exerciseWithSets.exercise.notes?.let {
+                                Text(text = it)
+                            }
                             exerciseWithSets.sets.forEach { set ->
                                 Text(text = "  - ${set.reps} reps at ${set.weight} kg")
                             }
@@ -264,18 +340,7 @@ fun NewWorkoutScreen(navController: NavController, workoutViewModel: WorkoutView
 
             Button(
                 onClick = {
-                    coroutineScope.launch {
-                        var finalWorkoutId = workoutId
-                        if (finalWorkoutId == 0L) {
-                            finalWorkoutId = workoutViewModel.createNewWorkout()
-                        }
-                        val newExercises = exercisesWithSets.filter { it.exercise.id == 0L }
-                        newExercises.forEach {
-                            it.exercise.workoutId = finalWorkoutId
-                            workoutViewModel.saveExerciseWithSets(it)
-                        }
-                        navController.popBackStack()
-                    }
+                    navController.popBackStack()
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {

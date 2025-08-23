@@ -1,6 +1,7 @@
 package me.merrall.graeme.gymtracker.data
 
 import androidx.room.Dao
+import androidx.room.Delete
 import androidx.room.Insert
 import androidx.room.Query
 import androidx.room.Transaction
@@ -9,6 +10,9 @@ import androidx.room.Transaction
 interface ExerciseDao {
     @Insert
     suspend fun insertExercise(exercise: Exercise): Long
+
+    @Delete
+    suspend fun deleteExercise(exercise: Exercise)
 
     @Transaction
     @Query("SELECT * FROM exercises WHERE workoutId = :workoutId")

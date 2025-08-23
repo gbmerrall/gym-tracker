@@ -7,9 +7,13 @@ import android.provider.MediaStore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import me.merrall.graeme.gymtracker.data.Exercise
 import me.merrall.graeme.gymtracker.data.ExerciseWithSets
 import me.merrall.graeme.gymtracker.data.Workout
 import java.io.OutputStreamWriter
@@ -35,6 +39,13 @@ class WorkoutViewModel(private val repository: WorkoutRepository) : ViewModel() 
         return repository.getExercisesForWorkout(workoutId)
     }
 
+    fun getExercisesForWorkoutFlow(workoutId: Long): Flow<List<ExerciseWithSets>> {
+        if (workoutId == 0L) {
+            return flowOf(emptyList())
+        }
+        return repository.getWorkoutWithExercisesFlow(workoutId).map { it?.exercises ?: emptyList() }
+    }
+
     suspend fun createWorkoutFromPrevious(workoutId: Long): Long {
         return repository.createWorkoutFromPrevious(workoutId)
     }
@@ -56,6 +67,12 @@ class WorkoutViewModel(private val repository: WorkoutRepository) : ViewModel() 
     fun deleteWorkout(workout: Workout) {
         viewModelScope.launch {
             repository.deleteWorkout(workout)
+        }
+    }
+
+    fun deleteExercise(exercise: Exercise) {
+        viewModelScope.launch {
+            repository.deleteExercise(exercise)
         }
     }
 

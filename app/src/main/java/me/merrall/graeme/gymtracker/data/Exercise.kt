@@ -20,5 +20,6 @@ import androidx.room.PrimaryKey
 data class Exercise(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     var workoutId: Long,
-    val name: String
+    val name: String,
+    val notes: String? = null
 )
